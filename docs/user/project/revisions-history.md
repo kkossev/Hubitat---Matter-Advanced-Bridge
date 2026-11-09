@@ -9,6 +9,11 @@ including internal refactoring not listed here.
 1.9.1 was published on 2026-08-16 and 1.9.2 on 2026-08-17. Versions marked *(BETA)* below were
 development builds that were never published as a package.
 
+## Upcoming — unverified
+
+- **Window Shade:** repeated unchanged readings produce fewer child events and INFO logs. Incoming
+  Matter reports can still repeat; the effect on hub load has not yet been tested on hardware.
+
 ## 1.9.2 — 2026-08-17
 
 - **The `MissingMethodException: No signature of method: ... parse()` errors in the child device logs

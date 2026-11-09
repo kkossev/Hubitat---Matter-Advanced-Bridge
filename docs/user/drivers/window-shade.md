@@ -12,6 +12,10 @@ Curtain motors, roller blinds, and shades.
 This driver has more settings than any other in the package, because curtain motors — Zemismart's in
 particular — vary in how they report position.
 
+**Upcoming, implemented but unverified:** unchanged incoming shade readings and derived states are
+emitted and logged less often. Refresh and discovery still report unchanged values. This does not
+reduce incoming Matter reports; the effect on hub load requires hardware testing.
+
 ## Capabilities
 
 `Actuator` · `WindowShade` · `Switch` · `SwitchLevel` · `Battery` · `Refresh`

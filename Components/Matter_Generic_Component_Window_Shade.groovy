@@ -26,14 +26,15 @@
  * ver. 1.2.4  2026-02-19 kkossev - moved common methods to matterCommonLib
  * ver. 1.2.5  2026-08-16 kkossev - bug fixes
  * ver. 1.2.6  2026-08-17 kkossev - fixed the 'No signature of method: parse()' error logs
+ * ver. 1.2.7  2026-11-08 kkossev - reduced duplicate shade events and logs
  *
  *                                   TODO:
 */
 
 import groovy.transform.Field
 
-@Field static final String matterComponentWindowShadeVersion = '1.2.6'
-@Field static final String matterComponentWindowShadeStamp   = '2026/08/17 8:55 PM'
+@Field static final String matterComponentWindowShadeVersion = '1.2.7'
+@Field static final String matterComponentWindowShadeStamp   = '2026/11/08 10:14 PM'
 
 @Field static final Boolean _DEBUG = false
 
@@ -391,6 +392,40 @@ void processCurrentPositionBridgeEvent(final Map d) {
     }
 }
 
+// Filter final child values, after routing and position transformations.
+private void emitShadeReading(Map event, Map context = [:], boolean logDescription = true) {
+    Map result = new HashMap(event)
+    boolean forced = context?.isRefresh == true || context?.isDiscovery == true
+    if (forced) {
+        ['isRefresh', 'isDiscovery'].each { flag ->
+            if (context[flag] == true) {
+                result[flag] = true
+                String suffix = flag == 'isRefresh' ? '[refresh]' : '[discovery]'
+                if (result.descriptionText && !result.descriptionText.contains(suffix)) { result.descriptionText += " ${suffix}" }
+            }
+        }
+        result.isStateChange = true
+    }
+    else {
+        Object current = device.currentValue(result.name)
+        if (current != null && result.value != null) {
+            boolean equal = false
+            if (result.name in ['position', 'targetPosition', 'operationalStatus', 'level']) {
+                try { equal = new BigDecimal(current.toString()).compareTo(new BigDecimal(result.value.toString())) == 0 }
+                catch (NumberFormatException ignored) { equal = false }
+            }
+            else { equal = current.toString() == result.value.toString() }
+            if (equal) { return }
+        }
+    }
+    sendEvent(result)
+    if (logDescription && result.descriptionText) {
+        String description = result.descriptionText.toString()
+        String prefix = "${device.displayName} "
+        logInfo(description.startsWith(prefix) ? description.substring(prefix.length()) : description)
+    }
+}
+
 void processCurrentPosition(final Map d) {
     Map map = new HashMap(d)
     stopOperationTimeoutTimer()
@@ -400,18 +435,14 @@ void processCurrentPosition(final Map d) {
     map.name = 'position'
     map.unit = '%'
     map.descriptionText = "${device.displayName} position is ${map.value}%"
-    if (map.isRefresh) {
-        map.descriptionText += ' [refresh]'
-    }
-    if (txtEnable) { log.info "${map.descriptionText}" }
-    sendEvent(map)
+    emitShadeReading(map, d)
     if (SIMULATE_LEVEL == true) {
-        sendEvent(name: 'level', value: map.value, descriptionText: "${device.displayName} level is ${map.value}%", unit: '%', type: 'digital')
+        emitShadeReading([name: 'level', value: map.value, descriptionText: "${device.displayName} level is ${map.value}%", unit: '%', type: 'digital'], d, false)
     }
-    updateWindowShadeStatus(map.value as int, device.currentValue('targetPosition') as int, /*isFinal =*/ true, /*isDigital =*/ false)
+    updateWindowShadeStatus(map.value as int, device.currentValue('targetPosition') as int, /*isFinal =*/ true, /*isDigital =*/ false, d)
 }
 
-void updateWindowShadeStatus(int currentPositionPar, int targetPositionPar, Boolean isFinal, Boolean isDigital) {
+void updateWindowShadeStatus(int currentPositionPar, int targetPositionPar, Boolean isFinal, Boolean isDigital, Map readingContext = null) {
     String value = 'unknown'
     String descriptionText = 'unknown'
     String type = isDigital ? 'digital' : 'physical'
@@ -450,11 +481,14 @@ void updateWindowShadeStatus(int currentPositionPar, int targetPositionPar, Bool
         }
     }
     descriptionText = "${device.displayName} windowShade is ${value} [${type}]"
-    sendEvent(name: 'windowShade', value: value, descriptionText: descriptionText, type: type)
+    Map shadeEvent = [name: 'windowShade', value: value, descriptionText: descriptionText, type: type]
+    Map switchEvent = [name: 'switch', value: value == 'open' ? 'on' : 'off', descriptionText: "${device.displayName} switch is ${value == 'open' ? 'on' : 'off'}", type: 'digital']
+    if (readingContext != null) { emitShadeReading(shadeEvent, readingContext) }
+    else { sendEvent(shadeEvent); logInfo "windowShade is ${value} [${type}]" }
     if (logEnable) { log.debug "${device.displayName} updateWindowShadeStatus: isFinal: ${isFinal}, substituteOpenClose: ${settings?.substituteOpenClose}, targetPosition: ${targetPosition}, currentPosition: ${currentPosition}, windowShade: ${device.currentValue('windowShade')}" }
-    if (txtEnable) { log.info "${descriptionText}" }
     if (SIMULATE_LEVEL == true) {
-        sendEvent(name: 'switch', value: value == 'open' ? 'on' : 'off', descriptionText: "${device.displayName} switch is ${value == 'open' ? 'on' : 'off'}", type: 'digital')
+        if (readingContext != null) { emitShadeReading(switchEvent, readingContext, false) }
+        else { sendEvent(switchEvent) }
     }
 }
 
@@ -484,26 +518,20 @@ void processTargetPosition(final Map d) {
     Map map = new HashMap(d)
     map.value = invertPositionIfNeeded(safeToInt(d.value))
     map.descriptionText = "${device.displayName} targetPosition is ${map.value}%"
-    if (map.isRefresh) {
-        map.descriptionText += ' [refresh]'
-    }
     map.name = 'targetPosition'
     map.unit = '%'
     if (logEnable) { log.debug "${device.displayName} processTargetPosition: ${map.value} (was ${d.value})" }
-    if (txtEnable) { log.info "${map.descriptionText}" }
-    //
-    sendEvent(map)
+    emitShadeReading(map, d)
     if (!map.isRefresh) {
         // skip upddating the windowShade status on targetPosition refresh
-        updateWindowShadeStatus(device.currentValue('position') as int, map.value as int, /*isFinal =*/ false, /*isDigital =*/ false)
+        updateWindowShadeStatus(device.currentValue('position') as int, map.value as int, /*isFinal =*/ false, /*isDigital =*/ false, d)
     }
 }
 
 void processOperationalStatusBridgeEvent(Map d) {
     stopOperationTimeoutTimer()
     if (logEnable) { log.debug "${device.displayName} processOperationalStatusBridgeEvent: ${d}" }
-    if (d.descriptionText && txtEnable) { log.info "${device.displayName} ${d.descriptionText}" }
-    sendEvent(d)
+    emitShadeReading(d, d)
 }
 
 // Called when the device is first created

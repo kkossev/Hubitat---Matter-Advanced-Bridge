@@ -9,9 +9,7 @@ and this project follows Semantic Versioning where applicable.
 > installs, is **1.9.1**. Versions marked *(BETA)* below were development builds that were never
 > published as a package.
 >
-> **No `[Unreleased]` heading is used in this file (policy set 2026-08-16).** Every entry is filed
-> under the current driver version — the one in `static String version()` — from the moment it is
-> written. When that version is bumped, the previous section is closed and a new one is opened.
+> Changes awaiting release are recorded under `[Unreleased]`.
 >
 > **This file is authoritative for change detail (policy set 2026-08-13).** The `* ver. x.y.z` history
 > block in the `Matter_Advanced_Bridge.groovy` header is now a one-or-two-line, user-facing summary per
@@ -25,6 +23,16 @@ and this project follows Semantic Versioning where applicable.
 > [docs/user/project/revisions-history.md](docs/user/project/revisions-history.md).
 >
 > No git tags or GitHub releases exist for this repository yet, so version headings are not linked.
+
+## [Unreleased]
+
+### Changed
+
+- **Window Shade component 1.2.7:** suppress unchanged incoming position, target position, operational status and
+  independently derived shade, level and switch events after child routing and inversion. Refresh
+  and discovery still force contextual events; command and timeout behavior remains unchanged.
+  This reduces redundant child emissions and INFO logs, not incoming Matter traffic. Hardware
+  verification and the effect on hub load remain pending.
 
 ## [1.9.4] - 2026-08-23
 
