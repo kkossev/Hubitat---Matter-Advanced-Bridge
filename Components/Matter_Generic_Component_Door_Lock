@@ -29,6 +29,7 @@
   *                                  added operation source 'Aliro' (UWB/Apple Watch); added auto discovery for new lock codes reported by the lock;
   * ver. 1.5.0  2026-07-25 kkossev   callbackType:Invoke handling; bugs fixes;
   * ver. 1.5.1  2026-08-23 kkossev + Claude Opus 5 - the event mask decoders are passed as closures instead of method pointers;
+  * ver. 1.5.2  2026-12-15 kkossev + GPT-6.1 Sol : received lock state reports now update the lock status;
   * 
   *                                  TODO: 
   *                                  TODO: 
@@ -50,8 +51,8 @@ import hubitat.matter.DataType
 import groovy.json.JsonOutput
 
 
-@Field static final String matterComponentLockVersion = '1.5.1'
-@Field static final String matterComponentLockStamp   = '2026/08/23 9:02 AM'
+@Field static final String matterComponentLockVersion = '1.5.2'
+@Field static final String matterComponentLockStamp   = '2026/12/15 6:31 AM'
 
 @Field static final Boolean _DEBUG_LOCK = false             // MAKE IT false for PRODUCTION !
 @Field static final Boolean _DEFAULT_LOG_ENABLE = false     // disable on production
@@ -355,7 +356,10 @@ void handleLockMessage(Map description) {
         return
     }
     // else - process attribute report
-    processDoorLockAttributeReport(descMap)
+    Map attributeReport = new HashMap(descMap)
+    if (description.isRefresh == true) { attributeReport.isRefresh = true }
+    if (description.isDiscovery == true) { attributeReport.isDiscovery = true }
+    processDoorLockAttributeReport(attributeReport)
 }
 
 // Maps Door Lock cluster attrId → state.lockAttr key for automatic raw-integer storage.
@@ -398,11 +402,37 @@ void processDoorLockAttributeReport(Map descMap) {
     
     switch (descMap.attrId) {
         case '0000': // LockState
-            // LockState is typically handled by parent driver
-            // But log it here for debugging if it arrives
-            String lockStateText = DoorLockClusterLockState[safeHexToInt(descMap.value)] ?: "Unknown (${descMap.value})"
-            message = "${prefix}LockState: ${lockStateText} (raw:${descMap.value})"
+            Integer lockStateValue = safeHexToInt(descMap.value, null)
             useDebugLog = true
+            if (lockStateValue == null || !(lockStateValue in [0, 1, 2, 3])) {
+                message = "${prefix}LockState: ignored null or invalid value (raw:${descMap.value})"
+                break
+            }
+            String lockStateText = DoorLockClusterLockState[lockStateValue]
+            message = "${prefix}LockState: ${lockStateText} (raw:${descMap.value})"
+            String lockState = [0: 'unknown', 1: 'locked', 2: 'unlocked', 3: 'unlocked'][lockStateValue]
+            if (lockStateValue == 1) {
+                state.lastCmdIsTimeout = false
+            } else if (lockStateValue == 2 && state.lastCmdIsTimeout == true) {
+                lockState = 'unlocked with timeout'
+            }
+            boolean isRefresh = descMap.isRefresh == true
+            boolean isDiscovery = descMap.isDiscovery == true
+            if (device.currentValue('lock') != lockState || isRefresh || isDiscovery) {
+                Map lockEvent = [name: 'lock', value: lockState, descriptionText: "${device.displayName} is ${lockState}", type: 'physical']
+                if (isRefresh) {
+                    lockEvent.isRefresh = true
+                    lockEvent.isStateChange = true
+                    lockEvent.descriptionText += ' [refresh]'
+                }
+                if (isDiscovery) {
+                    lockEvent.isDiscovery = true
+                    lockEvent.isStateChange = true
+                    lockEvent.descriptionText += ' [discovery]'
+                }
+                sendEvent(lockEvent)
+                logInfo lockEvent.descriptionText
+            }
             break
         case '0001': // LockType
             eventValue = DoorLockClusterLockType[safeHexToInt(descMap.value)]
@@ -3212,6 +3242,8 @@ void processLockOperationEvent(Map eventMap) {
         lockState = 'unknown'
     }
     String lockDesc = "${device.displayName} is ${lockState} (${descriptionText})"
+    // Keep credential-bearing events for LCM; a state-only event may follow an attribute report.
+    boolean emitLockEvent = userIndex != null || device.currentValue('lock') != lockState
 
     // When userIndex is present (keypad/code unlock), resolve credential slot for LCM data matching.
     if (userIndex != null) {
@@ -3243,11 +3275,11 @@ void processLockOperationEvent(Map eventMap) {
             operationSourceName: source
         ])
         logDebug "processLockOperationEvent: userIndex=${userIndex} -> credential=${credentialKey}, codeName='${codeEntry.name}'"
-    } else {
+    } else if (emitLockEvent) {
         sendEvent(name: 'lock', value: lockState, descriptionText: lockDesc, isStateChange: true)
     }
 
-    logInfo lockDesc
+    if (emitLockEvent) { logInfo lockDesc }
     sendEvent(name: 'lastLockOperation', value: operation, descriptionText: descriptionText, isStateChange: true)
     sendEvent(name: 'lastOperationSource', value: source, descriptionText: descriptionText, isStateChange: true)
 }

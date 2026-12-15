@@ -815,7 +815,48 @@ and neither name collides with the child's current set.
   both as SmartThings compatibility carryovers that nothing consumes —
   [thread 15960](https://community.hubitat.com/t/videocapture-and-videocamera-capabilities/15960).
 
+## 11. Aqara Thermostat Hub W200 (topic 164158)
+
+Analyzed 2026-11-25 through post #10.
+
+### 11.1 `[ ]` Verify W200 thermostat fan control and feedback
+
+- jbasen reported that setting `on` or `circulate` had no effect, and reported the issue to
+  Aqara. The Maker API excerpt shows `supportedThermostatFanModes.currentValue` as null;
+  it does not show the current `thermostatFanMode` or a Matter attribute read.
+  [#7](https://community.hubitat.com/t/-/164158/7),
+  [#9](https://community.hubitat.com/t/-/164158/9),
+  [#10](https://community.hubitat.com/t/-/164158/10).
+- The parent's `componentSetThermostatFanMode()` logs that it is unimplemented and sends
+  no Matter write. The reporter's firmware 4.5.70 capture shows Thermostat `0x0201` and
+  Relative Humidity Measurement `0x0405` on endpoint `0x0002`, with no Fan Control
+  `0x0202` in any posted endpoint descriptor. Apple Home also offered no fan controls
+  for this device. Aqara's assessment is unknown.
+  [#3](https://community.hubitat.com/t/-/164158/3),
+  [#7](https://community.hubitat.com/t/-/164158/7).
+- **NEEDS_EVIDENCE:** Obtain current Matter endpoint descriptors and, if `0x0202` is
+  present, reads of FanMode and FanModeSequence plus a write result and readback.
+  Alternatively, obtain Aqara confirmation of the supported Matter control path.
+  Keep the standalone Fan Control work in section 3 separate.
+
+### 11.2 `[ ]` Verify Matter Thermostat preset activation on the W200
+
+- jbasen reported Home, Away, Sleep and Vacation presets visible/settable in Home
+  Assistant and absent in Hubitat. The W200's posted Thermostat AttributeList includes
+  ActivePresetHandle (`0x004E`) and Presets (`0x0050`).
+  [#3](https://community.hubitat.com/t/-/164158/3),
+  [#9](https://community.hubitat.com/t/-/164158/9).
+- **NEEDS_EVIDENCE:** Read both attributes on endpoint `0x0002` and capture a successful
+  activation and handle readback from the same device and firmware. Home Assistant's
+  Matter climate driver uses SetActivePresetRequest. The posted W200 command list
+  and the Home Assistant report do not establish the actual command path for this unit.
+  [Matter data model](https://github.com/project-chip/connectedhomeip/blob/master/data_model/1.4.2/clusters/Thermostat.xml),
+  [Home Assistant Matter climate driver](https://github.com/home-assistant/core/blob/dev/homeassistant/components/matter/climate.py).
+
+
 ## Already covered elsewhere (do not duplicate)
+
+- W200 discovery after changing bridge drivers (topic 164158) — **RESOLVED** for jbasen. After deleting the existing child devices and running Discover All again, Thermostat and Motion Sensor appeared. The origin of the old humidity child was suspected to be the stock bridge. [#4](https://community.hubitat.com/t/-/164158/4), [#6](https://community.hubitat.com/t/-/164158/6).
 
 - Aqara G350 camera control (speaker mute / volume) — demoed by kkossev in
   [#419](https://community.hubitat.com/t/-/135252/419); already shipped in the dev branch
